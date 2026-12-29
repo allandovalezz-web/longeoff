@@ -5,14 +5,90 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          repository: FabricMC/fabric-example-mod
+          ref: "1.21.11"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 25
-      - run: unzip longeoff-1.1-fabric-1.21.11.zip -d mod
+      - name: criar mod
+        run: |
+          rm -rf src
+          sed -i '/^loom {/,/^}/d' build.gradle
+          sed -i "s/^rootProject.name.*/rootProject.name = 'longeoff'/" settings.gradle
+          sed -i 's/^version=.*/version=1.1.0/' gradle.properties
+          D=src/main/java/com/example/longeoff/mixin
+          mkdir -p $D src/main/resources
+          cat > $D/EntityCullMixin.java <<'EOF'
+          package com.example.longeoff.mixin;
+
+          import net.minecraft.client.renderer.culling.Frustum;
+          import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+          import net.minecraft.world.entity.Entity;
+          import net.minecraft.world.entity.player.Player;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+          @Mixin(EntityRenderDispatcher.class)
+          public class EntityCullMixin {
+              @Inject(method = "shouldRender", at = @At("HEAD"), cancellable = true)
+              private <E extends Entity> void longeoff$cull(E entity, Frustum frustum,
+                      double x, double y, double z, CallbackInfoReturnable<Boolean> cir) {
+                  if (!(entity instanceof Player) && entity.distanceToSqr(x, y, z) > 48.0 * 48.0) {
+                      cir.setReturnValue(false);
+                  }
+              }
+          }
+          EOF
+          cat > $D/ParticleCullMixin.java <<'EOF'
+          package com.example.longeoff.mixin;
+
+          import net.minecraft.client.Minecraft;
+          import net.minecraft.client.particle.Particle;
+          import net.minecraft.client.particle.ParticleEngine;
+          import net.minecraft.core.particles.ParticleOptions;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+          @Mixin(ParticleEngine.class)
+          public class ParticleCullMixin {
+              @Inject(method = "createParticle", at = @At("HEAD"), cancellable = true)
+              private void longeoff$cull(ParticleOptions options, double x, double y, double z,
+                      double xd, double yd, double zd, CallbackInfoReturnable<Particle> cir) {
+                  var player = Minecraft.getInstance().player;
+                  if (player != null && player.distanceToSqr(x, y, z) > 32.0 * 32.0) {
+                      cir.setReturnValue(null);
+                  }
+              }
+          }
+          EOF
+          cat > src/main/resources/longeoff.mixins.json <<'EOF'
+          {
+            "required": true,
+            "package": "com.example.longeoff.mixin",
+            "compatibilityLevel": "JAVA_21",
+            "client": ["EntityCullMixin", "ParticleCullMixin"],
+            "injectors": { "defaultRequire": 1 }
+          }
+          EOF
+          cat > src/main/resources/fabric.mod.json <<'EOF'
+          {
+            "schemaVersion": 1,
+            "id": "longeoff",
+            "version": "1.1.0",
+            "name": "LongeOff",
+            "environment": "client",
+            "mixins": ["longeoff.mixins.json"],
+            "depends": { "fabricloader": ">=0.18.0", "minecraft": "1.21.11" }
+          }
+          EOF
       - run: sh gradlew build
-        working-directory: mod
       - uses: actions/upload-artifact@v4
         with:
           name: mod
-          path: mod/build/libs/
+          path: build/libs/
