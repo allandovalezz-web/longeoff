@@ -9,9 +9,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
+      - run: unzip longeoff-1.1-fabric-1.21.11.zip -d mod
       - run: sh gradlew build
+        working-directory: mod
       - uses: actions/upload-artifact@v4
         with:
           name: mod
-          path: build/libs/
-          
+          path: mod/build/libs/
